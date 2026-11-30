@@ -15,6 +15,7 @@
 #include "esphome/components/button/button.h"
 #include "esphome/components/fan/fan.h"
 #include "esphome/components/climate/climate.h"
+#include "esphome_compat.h"
 
 #include "esp_bt.h"
 #include "esp_gap_ble_api.h"
@@ -346,15 +347,30 @@ class MadokaFan : public esphome::fan::Fan, public esphome::Component {
 
   void set_parent(MadokaBLE *parent) { parent_ = parent; }
 
-  esphome::fan::FanTraits get_traits() override {
-    auto traits = esphome::fan::FanTraits();
-    traits.set_supported_preset_modes({"low", "high"});
-    return traits;
-  }
+  esphome::fan::FanTraits get_traits() override { return this->build_traits_(); }
 
   void update_state(bool power, VentilationRate rate);
 
  protected:
+  // Template so the branch for the *other* ESPHome API is never compiled.
+  // `Self` is always MadokaFan; making it a template parameter defers name lookup.
+  template<typename Self = MadokaFan, typename Traits = esphome::fan::FanTraits>
+  Traits build_traits_() {
+    Self *self = static_cast<Self *>(this);
+    Traits traits{};
+    if constexpr (compat::FanOwnsPresetModes<Self>::value) {
+      if (!self->presets_registered_) {
+        self->set_supported_preset_modes({"low", "high"});
+        self->presets_registered_ = true;
+      }
+      self->wire_preset_modes_(traits);
+    } else {
+      traits.set_supported_preset_modes({"low", "high"});
+    }
+    return traits;
+  }
+  bool presets_registered_ = false;
+
   void control(const esphome::fan::FanCall &call) override;
   MadokaBLE *parent_ = nullptr;
 };

@@ -1,0 +1,68 @@
+# Compiles the madoka_ble component against several ESPHome versions so that
+# API changes are caught here — weeks before they reach a Home Assistant install.
+#
+#   stable  — what HA users get today
+#   beta    — next release (published ~1 week before stable)
+#   dev     — ESPHome main branch; breaks show up here months ahead
+#   oldest  — oldest version we still promise to build with
+#
+# Runs on every push/PR and weekly. GitHub emails the repo owner when a
+# scheduled run fails, so a breaking ESPHome beta becomes an email, not a
+# failed install.
+
+name: Compile
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 6 * * 1"  # Mondays 06:00 UTC
+
+jobs:
+  compile:
+    name: ESPHome ${{ matrix.channel }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - channel: stable
+            install: esphome
+          - channel: beta
+            install: --pre esphome
+          - channel: dev
+            install: git+https://github.com/esphome/esphome.git@dev
+          - channel: oldest
+            install: esphome==2026.9.0
+    # dev is an early-warning signal; a red dev job should not block merges.
+    continue-on-error: ${{ matrix.channel == 'dev' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install ESPHome (${{ matrix.channel }})
+        run: |
+          pip install -U pip
+          pip install ${{ matrix.install }}
+          esphome version
+
+      - name: Cache ESPHome toolchain
+        uses: actions/cache@v4
+        with:
+          path: ~/.esphome
+          key: esphome-${{ matrix.channel }}-${{ hashFiles('tests/build-test.yaml') }}
+
+      - name: Compile
+        run: esphome compile tests/build-test.yaml 2>&1 | tee build.log; exit ${PIPESTATUS[0]}
+
+      - name: Flag deprecation warnings in our code
+        if: always()
+        run: |
+          # Deprecations are how ESPHome announces the next break (usually ~6 months ahead).
+          if grep -E "madoka_ble/.*(deprecated|Wdeprecated)" build.log; then
+            echo "::warning title=ESPHome deprecation::madoka_ble uses an API ESPHome has deprecated — fix before it is removed. See build log."
+          fi

@@ -23,6 +23,7 @@
 #include "esp_gatt_common_api.h"
 #include "nvs_flash.h"
 
+#include <cinttypes>
 #include <cmath>
 
 namespace madoka_ble {
@@ -351,7 +352,7 @@ void MadokaBLE::dump_config() {
   ESP_LOGCONFIG(TAG, "  MAC: %02X:%02X:%02X:%02X:%02X:%02X",
                 target_addr_[0], target_addr_[1], target_addr_[2],
                 target_addr_[3], target_addr_[4], target_addr_[5]);
-  ESP_LOGCONFIG(TAG, "  Poll interval: %u ms", poll_interval_ms_);
+  ESP_LOGCONFIG(TAG, "  Poll interval: %" PRIu32 " ms", poll_interval_ms_);
 }
 
 void MadokaBLE::set_mac_address(uint64_t addr) {
