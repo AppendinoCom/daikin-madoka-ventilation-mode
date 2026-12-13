@@ -1,0 +1,156 @@
+# ─── Madoka BLE Bridge — M5Stack StickS3 ───────────────────
+#
+# ESPHome firmware for M5Stack StickS3 (ESP32-S3, 8 MB flash)
+# that connects to Daikin Madoka BRC1H via BLE and exposes
+# ventilation control + sensors to Home Assistant.
+#
+# Note: This config uses the StickS3 only as a BLE bridge.
+#       Screen, buttons, IMU and speaker are not used.
+#       Keep it powered over USB-C: the internal battery
+#       will not run a WiFi + BLE bridge for long.
+#
+# Usage:
+#   1. Copy this file to your ESPHome config directory
+#   2. Set your secrets in secrets.yaml (see below)
+#   3. Flash: esphome run madoka-bridge-sticks3.yaml
+#      (first flash over USB-C, later updates over WiFi/OTA;
+#       if it does not start after the USB flash, unplug and
+#       replug it — the USB reset can leave it in download mode)
+#
+# Required secrets.yaml entries:
+#   wifi_ssid: "YourWiFi"
+#   wifi_password: "YourPassword"
+#   api_encryption_key: "your-base64-key"   # generate with: esphome wizard
+#   ota_password: "your-ota-password"
+#   ap_password: "your-fallback-ap-password"
+#   madoka_mac: "AA:BB:CC:DD:EE:FF"         # your BRC1H MAC address
+# ────────────────────────────────────────────────────────────
+
+esphome:
+  name: madoka-bridge-sticks3
+  friendly_name: "Madoka BLE Bridge (StickS3)"
+
+esp32:
+  board: esp32-s3-devkitc-1
+  flash_size: 8MB
+  framework:
+    type: esp-idf
+    version: recommended
+    sdkconfig_options:
+      # Enable BLE
+      CONFIG_BT_ENABLED: "y"
+      CONFIG_BT_BLE_ENABLED: "y"
+      CONFIG_BT_BLUEDROID_ENABLED: "y"
+      CONFIG_BT_BLE_SMP_ENABLE: "y"
+      # Enable LE Secure Connections
+      CONFIG_BT_BLE_42_FEATURES_SUPPORTED: "y"
+      CONFIG_BT_BLE_50_FEATURES_SUPPORTED: "y"
+      # Keep pairing keys in flash so they survive reboots
+      CONFIG_BT_BLE_SMP_BOND_NVS_FLASH: "y"
+
+# Load component from GitHub
+external_components:
+  - source:
+      type: git
+      url: https://github.com/AppendinoCom/daikin-madoka-ventilation-mode
+      ref: main
+    refresh: always  # always fetch latest component code (default: 1d cache)
+    components: [madoka_ble]
+
+logger:
+  level: DEBUG
+
+api:
+  encryption:
+    key: !secret api_encryption_key
+
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  ap:
+    ssid: "Madoka-Bridge-Fallback"
+    password: !secret ap_password
+
+captive_portal:
+
+# Reset reason + uptime help correlate pairing prompts with dongle restarts
+debug:
+
+# ─── Madoka BLE Component ───────────────────────────────────
+madoka_ble:
+  mac_address: !secret madoka_mac
+  poll_interval: 60s
+
+# ─── Sensors ────────────────────────────────────────────────
+sensor:
+  - platform: madoka_ble
+    indoor_temperature:
+      name: "Indoor Temperature"
+    outdoor_temperature:
+      name: "Outdoor Temperature"
+    cooling_setpoint:
+      name: "Cooling Setpoint"
+    heating_setpoint:
+      name: "Heating Setpoint"
+  - platform: uptime
+    name: "Uptime"
+    entity_category: diagnostic
+
+# ─── Binary Sensors ─────────────────────────────────────────
+binary_sensor:
+  - platform: madoka_ble
+    filter_alert:
+      name: "Filter Alert"
+    pairing_required:
+      name: "Pairing Required"
+    connected:
+      name: "Thermostat Connected"
+
+# ─── Fan (ventilation on/off + low/high) ──────────────────
+fan:
+  - platform: madoka_ble
+    id: rekuperacia_fan
+    name: "Rekuperacia"
+
+# ─── Text Sensors ───────────────────────────────────────────
+text_sensor:
+  - platform: madoka_ble
+    firmware_version:
+      name: "Firmware Version"
+    pairing_status:
+      name: "Pairing Status"
+  - platform: debug
+    reset_reason:
+      name: "Reset Reason"
+
+# ─── Number ─────────────────────────────────────────────────
+number:
+  - platform: madoka_ble
+    eye_brightness:
+      name: "Eye Brightness"
+
+# ─── Buttons ────────────────────────────────────────────────
+button:
+  - platform: madoka_ble
+    reset_filter:
+      name: "Reset Filter"
+  - platform: template
+    name: "Rekuperacia Low"
+    on_press:
+      - lambda: |-
+          auto call = id(rekuperacia_fan).turn_on();
+          call.set_preset_mode("low");
+          call.perform();
+  - platform: template
+    name: "Rekuperacia High"
+    on_press:
+      - lambda: |-
+          auto call = id(rekuperacia_fan).turn_on();
+          call.set_preset_mode("high");
+          call.perform();
+  - platform: restart
+    name: "Restart"

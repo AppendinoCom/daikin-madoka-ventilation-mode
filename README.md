@@ -31,6 +31,7 @@ Built specifically for **ventilation / recuperation units** (Daikin Sky Air with
 |-------|------|----------------|
 | **Seeed XIAO ESP32-S3** | ESP32-S3 | [`example-seeed-xiao-esp32s3.yaml`](example-seeed-xiao-esp32s3.yaml) |
 | **M5Stack Atom Echo** | ESP32-PICO | [`example-m5stack-atom-echo.yaml`](example-m5stack-atom-echo.yaml) |
+| **M5Stack StickS3** | ESP32-S3 | [`example-m5stack-sticks3.yaml`](example-m5stack-sticks3.yaml) |
 
 Any ESP32 board with BLE support should work — the configs above are tested and ready to use.
 
@@ -40,7 +41,7 @@ Any ESP32 board with BLE support should work — the configs above are tested an
 
 The ESP32 connects to the BRC1H over BLE using LE Secure Connections with automatic Numeric Comparison pairing. No manual pairing steps needed — the firmware handles everything.
 
-> **Note:** The M5Stack Atom Echo config uses the board only as a BLE bridge — its microphone and speaker are not used.
+> **Note:** The M5Stack configs use the board only as a BLE bridge — the Atom Echo's microphone and speaker and the StickS3's screen and buttons are not used. Keep the StickS3 on USB power; its small battery will not run the bridge for long.
 
 ## Installation
 
@@ -50,6 +51,7 @@ Copy the example config for your board to your ESPHome config directory and modi
 
 - **Seeed XIAO ESP32-S3:** [`example-seeed-xiao-esp32s3.yaml`](example-seeed-xiao-esp32s3.yaml)
 - **M5Stack Atom Echo:** [`example-m5stack-atom-echo.yaml`](example-m5stack-atom-echo.yaml)
+- **M5Stack StickS3:** [`example-m5stack-sticks3.yaml`](example-m5stack-sticks3.yaml)
 
 The key section that pulls the component from GitHub:
 
@@ -97,6 +99,7 @@ If you use the ESPHome Builder add-on in Home Assistant:
 1. Create a new device config based on the example for your board:
    - `example-seeed-xiao-esp32s3.yaml` for Seeed XIAO ESP32-S3
    - `example-m5stack-atom-echo.yaml` for M5Stack Atom Echo
+   - `example-m5stack-sticks3.yaml` for M5Stack StickS3
 2. Add your BRC1H MAC address to the ESPHome secrets
 3. Install the firmware via the add-on UI
 
