@@ -38,8 +38,8 @@ esp32:
       CONFIG_BT_BLE_SMP_ENABLE: "y"
       # Enable LE Secure Connections (ESP32 supports BLE 4.2)
       CONFIG_BT_BLE_42_FEATURES_SUPPORTED: "y"
-      # NVS for bond storage
-      CONFIG_BT_BLE_STORE_BONDED_DEVICES: "y"
+      # Keep pairing keys in flash so they survive reboots
+      CONFIG_BT_BLE_SMP_BOND_NVS_FLASH: "y"
 
 # Load component from GitHub
 external_components:
@@ -70,6 +70,9 @@ wifi:
 
 captive_portal:
 
+# Reset reason + uptime help correlate pairing prompts with dongle restarts
+debug:
+
 # ─── Madoka BLE Component ───────────────────────────────────
 madoka_ble:
   mac_address: !secret madoka_mac
@@ -86,12 +89,19 @@ sensor:
       name: "Cooling Setpoint"
     heating_setpoint:
       name: "Heating Setpoint"
+  - platform: uptime
+    name: "Uptime"
+    entity_category: diagnostic
 
 # ─── Binary Sensors ─────────────────────────────────────────
 binary_sensor:
   - platform: madoka_ble
     filter_alert:
       name: "Filter Alert"
+    pairing_required:
+      name: "Pairing Required"
+    connected:
+      name: "Thermostat Connected"
 
 # ─── Fan (ventilation on/off + low/high) ──────────────────
 fan:
@@ -104,6 +114,11 @@ text_sensor:
   - platform: madoka_ble
     firmware_version:
       name: "Firmware Version"
+    pairing_status:
+      name: "Pairing Status"
+  - platform: debug
+    reset_reason:
+      name: "Reset Reason"
 
 # ─── Number ─────────────────────────────────────────────────
 number:

@@ -15,7 +15,7 @@ esp32:
       CONFIG_BT_BLUEDROID_ENABLED: "y"
       CONFIG_BT_BLE_SMP_ENABLE: "y"
       CONFIG_BT_BLE_42_FEATURES_SUPPORTED: "y"
-      CONFIG_BT_BLE_STORE_BONDED_DEVICES: "y"
+      CONFIG_BT_BLE_SMP_BOND_NVS_FLASH: "y"
 
 external_components:
   - source:
@@ -31,6 +31,9 @@ wifi:
   ssid: "ci"
   password: "ci-password"
 
+# Reset reason + uptime help correlate pairing prompts with dongle restarts
+debug:
+
 madoka_ble:
   mac_address: "AA:BB:CC:DD:EE:FF"
 
@@ -44,11 +47,18 @@ sensor:
       name: "Cooling Setpoint"
     heating_setpoint:
       name: "Heating Setpoint"
+  - platform: uptime
+    name: "Uptime"
+    entity_category: diagnostic
 
 binary_sensor:
   - platform: madoka_ble
     filter_alert:
       name: "Filter Alert"
+    pairing_required:
+      name: "Pairing Required"
+    connected:
+      name: "Thermostat Connected"
 
 climate:
   - platform: madoka_ble
@@ -63,6 +73,11 @@ text_sensor:
   - platform: madoka_ble
     firmware_version:
       name: "Firmware Version"
+    pairing_status:
+      name: "Pairing Status"
+  - platform: debug
+    reset_reason:
+      name: "Reset Reason"
 
 number:
   - platform: madoka_ble

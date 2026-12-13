@@ -161,6 +161,10 @@ class MadokaBLE : public esphome::Component {
   void set_firmware_version_sensor(esphome::text_sensor::TextSensor *s) { firmware_version_sensor_ = s; }
   void set_eye_brightness_number(MadokaEyeBrightness *n) { eye_brightness_number_ = n; }
   void set_reset_filter_button(MadokaResetFilterButton *b) { reset_filter_button_ = b; }
+  // Pairing / connection diagnostics
+  void set_pairing_required_sensor(esphome::binary_sensor::BinarySensor *s) { pairing_required_sensor_ = s; }
+  void set_connected_sensor(esphome::binary_sensor::BinarySensor *s) { connected_sensor_ = s; }
+  void set_pairing_status_sensor(esphome::text_sensor::TextSensor *s) { pairing_status_sensor_ = s; }
 
   // Control methods (called from climate entity)
   void request_set_power(bool on);
@@ -203,6 +207,12 @@ class MadokaBLE : public esphome::Component {
   void send_next_query_();
   void process_response_(uint16_t cmd_id, const std::map<uint8_t, std::vector<uint8_t>> &values);
   void update_climate_state_();
+
+  // ─── Pairing / connection diagnostics ─────────────────────
+  bool target_is_bonded_(int *total_bonds = nullptr);
+  void log_bond_status_(const char *context);
+  void publish_diagnostics_();
+  static const char *auth_fail_reason_str_(int reason);
 
   // ─── Protocol helpers ─────────────────────────────────────
   std::vector<std::vector<uint8_t>> build_command_(uint16_t cmd_id,
@@ -301,6 +311,21 @@ class MadokaBLE : public esphome::Component {
   // Reconnect backoff
   int reconnect_attempts_ = 0;
   uint32_t next_reconnect_ms_ = 0;
+
+  // Pairing / connection diagnostics.
+  // Written from the BLE callbacks (Bluedroid task), published from loop().
+  esphome::binary_sensor::BinarySensor *pairing_required_sensor_ = nullptr;
+  esphome::binary_sensor::BinarySensor *connected_sensor_ = nullptr;
+  esphome::text_sensor::TextSensor *pairing_status_sensor_ = nullptr;
+  volatile bool pairing_required_ = false;  // a new pairing is waiting for "accept" on the panel
+  volatile bool nc_requested_ = false;      // a fresh pairing (not saved keys) runs on this connection
+  const char *volatile pairing_status_ = nullptr;
+  volatile bool bond_check_pending_ = false;  // log the bond list from loop() (not from a BLE callback)
+  const char *bond_check_context_ = "";
+  uint32_t new_pairings_ = 0;  // fresh pairings since boot
+  int8_t published_pairing_required_ = -1;
+  int8_t published_connected_ = -1;
+  const char *published_pairing_status_ = nullptr;
 
   // Singleton for static callbacks
   static MadokaBLE *instance_;

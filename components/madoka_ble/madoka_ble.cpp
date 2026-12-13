@@ -167,6 +167,12 @@ void MadokaBLE::setup() {
 void MadokaBLE::loop() {
   uint32_t now = millis();
 
+  if (bond_check_pending_) {
+    bond_check_pending_ = false;
+    log_bond_status_(bond_check_context_);
+  }
+  publish_diagnostics_();
+
   switch (state_) {
     case STATE_WAIT_SCAN:
       // Startup delay: wait before first BLE scan to allow phone to connect for comparison test
@@ -181,6 +187,8 @@ void MadokaBLE::loop() {
           break;
         }
         first_scan_started_ = true;
+        // Logged here rather than in setup() so the API log stream is already connected.
+        log_bond_status_("at boot");
       }
       start_scan_();
       break;
@@ -363,6 +371,93 @@ void MadokaBLE::set_mac_address(uint64_t addr) {
   target_addr_[3] = (addr >> 16) & 0xFF;
   target_addr_[4] = (addr >> 8) & 0xFF;
   target_addr_[5] = addr & 0xFF;
+}
+
+// ─── Pairing / connection diagnostics ───────────────────────
+
+bool MadokaBLE::target_is_bonded_(int *total_bonds) {
+  int count = esp_ble_get_bond_device_num();
+  if (total_bonds) *total_bonds = count < 0 ? 0 : count;
+  if (count <= 0) return false;
+  std::vector<esp_ble_bond_dev_t> list(count);
+  if (esp_ble_get_bond_device_list(&count, list.data()) != ESP_OK) return false;
+  for (int i = 0; i < count; i++) {
+    if (memcmp(list[i].bd_addr, target_addr_, sizeof(esp_bd_addr_t)) == 0) return true;
+  }
+  return false;
+}
+
+void MadokaBLE::log_bond_status_(const char *context) {
+  int total = 0;
+  bool bonded = target_is_bonded_(&total);
+  if (bonded) {
+    ESP_LOGI(TAG, "🔑 Bond check (%s): saved pairing for the thermostat IS stored on this dongle "
+                  "(%d bond(s) in flash). Reconnects should not need accepting on the panel.",
+             context, total);
+  } else {
+    ESP_LOGW(TAG, "🔑 Bond check (%s): NO saved pairing for the thermostat on this dongle "
+                  "(%d bond(s) in flash). The next connection will ask to accept pairing on the panel.",
+             context, total);
+  }
+  // At boot, seed the status so Home Assistant shows something before the first connection.
+  if (pairing_status_ == nullptr)
+    pairing_status_ = bonded ? "Saved pairing on dongle" : "No saved pairing on dongle";
+}
+
+void MadokaBLE::publish_diagnostics_() {
+  int8_t req = pairing_required_ ? 1 : 0;
+  if (pairing_required_sensor_ && req != published_pairing_required_) {
+    published_pairing_required_ = req;
+    pairing_required_sensor_->publish_state(req == 1);
+  }
+  int8_t conn = (state_ == STATE_READY || state_ == STATE_POLLING) ? 1 : 0;
+  if (connected_sensor_ && conn != published_connected_) {
+    published_connected_ = conn;
+    connected_sensor_->publish_state(conn == 1);
+  }
+  const char *status = pairing_status_;
+  if (pairing_status_sensor_ && status != nullptr && status != published_pairing_status_) {
+    published_pairing_status_ = status;
+    pairing_status_sensor_->publish_state(status);
+  }
+}
+
+const char *MadokaBLE::auth_fail_reason_str_(int reason) {
+  switch (reason) {
+    // HCI error codes
+    case 0x05: return "authentication failure";
+    case 0x06: return "PIN or key missing - peer no longer has the pairing";
+    case 0x08: return "connection timeout";
+    case 0x13: return "remote user terminated connection";
+    case 0x16: return "connection terminated by local host";
+    case 0x22: return "LL response timeout";
+    case 0x3d: return "MIC failure - keys do not match";
+    // ESP_AUTH_SMP_* (esp_gap_ble_api.h)
+    case 78: return "passkey entry failed";
+    case 79: return "OOB data not available";
+    case 80: return "authentication requirements cannot be met";
+    case 81: return "confirm value mismatch";
+    case 82: return "pairing not supported";
+    case 83: return "encryption key size too short";
+    case 84: return "SMP command not supported";
+    case 85: return "unspecified pairing error";
+    case 86: return "repeated attempts - pairing temporarily refused";
+    case 87: return "invalid parameters";
+    case 88: return "DHKey check failed";
+    case 89: return "numeric comparison failed - not accepted on the panel";
+    case 92: return "internal pairing error";
+    case 93: return "unknown IO capability";
+    case 94: return "pairing initiation failed";
+    case 95: return "confirm failed";
+    case 96: return "busy - security request pending";
+    case 97: return "encryption failed - peer likely lost the pairing";
+    case 98: return "pairing already started";
+    case 99: return "pairing timed out - not accepted on the panel in time";
+    case 100: return "encrypted diversifier not available";
+    case 101: return "unspecified failure";
+    case 102: return "connection timed out during pairing";
+    default: return "unknown";
+  }
 }
 
 // ─── BLE Operations ─────────────────────────────────────────
@@ -1099,15 +1194,22 @@ void MadokaBLE::handle_gap_event_(esp_gap_ble_cb_event_t event,
 
     // ─── Security events ────────────────────────────────────
     case ESP_GAP_BLE_NC_REQ_EVT:
-      // Numeric Comparison request — AUTO-ACCEPT!
-      ESP_LOGI(TAG, "🔐 Numeric Comparison: passkey=%06lu — AUTO-ACCEPTING",
+      // Numeric Comparison request — AUTO-ACCEPT on our side. This only happens for a
+      // brand-new pairing (saved keys are reused silently), and the thermostat panel
+      // now shows the same number and waits for the user to press accept.
+      nc_requested_ = true;
+      pairing_required_ = true;
+      pairing_status_ = "Waiting for accept on thermostat";
+      ESP_LOGW(TAG, "🔐 NEW PAIRING requested (passkey=%06lu) — accept it on the thermostat panel. "
+               "A new pairing means the saved pairing was missing or rejected.",
                (unsigned long) param->ble_security.key_notif.passkey);
       esp_ble_confirm_reply(param->ble_security.key_notif.bd_addr, true);
       break;
 
     case ESP_GAP_BLE_SEC_REQ_EVT:
-      // Peripheral requested security — accept
-      ESP_LOGI(TAG, "Security request from peripheral — accepting");
+      // Peripheral requested security — accept. With a saved pairing Bluedroid answers
+      // this with encryption itself; this event means it has no usable keys and will pair.
+      ESP_LOGI(TAG, "Security request from thermostat — accepting (no usable saved keys)");
       esp_ble_gap_security_rsp(param->ble_security.ble_req.bd_addr, true);
       break;
 
@@ -1119,7 +1221,20 @@ void MadokaBLE::handle_gap_event_(esp_gap_ble_cb_event_t event,
     case ESP_GAP_BLE_AUTH_CMPL_EVT: {
       auto &auth = param->ble_security.auth_cmpl;
       if (auth.success) {
-        ESP_LOGI(TAG, "✅ Pairing/bonding successful! auth_mode=%d", auth.auth_mode);
+        if (nc_requested_) {
+          new_pairings_++;
+          pairing_status_ = "New pairing accepted";
+          ESP_LOGW(TAG, "✅ New pairing accepted on the thermostat (#%" PRIu32 " since boot), auth_mode=%d",
+                   new_pairings_, auth.auth_mode);
+          bond_check_context_ = "after new pairing";
+          bond_check_pending_ = true;
+        } else {
+          pairing_status_ = "Connected with saved pairing";
+          ESP_LOGI(TAG, "✅ Link encrypted with saved pairing — no accept needed, auth_mode=%d",
+                   auth.auth_mode);
+        }
+        nc_requested_ = false;
+        pairing_required_ = false;
         paired_ = true;
         if (!ventilation_supported_ && !vent_rediscovery_done_) {
           // Re-discover services after bonding — some services are hidden until paired
@@ -1132,7 +1247,26 @@ void MadokaBLE::handle_gap_event_(esp_gap_ble_cb_event_t event,
           register_notify_();
         }
       } else {
-        ESP_LOGW(TAG, "❌ Pairing failed: reason=0x%x", auth.fail_reason);
+        int reason = (int) auth.fail_reason;
+        ESP_LOGW(TAG, "❌ %s failed: reason=0x%x (%s)",
+                 nc_requested_ ? "New pairing" : "Encryption with saved pairing",
+                 reason, auth_fail_reason_str_(reason));
+        if (reason == 0x06 || reason == 0x61) {
+          // The dongle offered its saved keys and the thermostat refused them:
+          // the thermostat no longer has this pairing.
+          pairing_status_ = "Thermostat rejected saved pairing";
+          pairing_required_ = true;
+          ESP_LOGW(TAG, "The thermostat rejected the saved keys — it has dropped this pairing. "
+                        "A new pairing (accept on the panel) will follow.");
+        } else if (nc_requested_) {
+          pairing_status_ = "New pairing not accepted";
+          pairing_required_ = true;
+        } else {
+          pairing_status_ = "Encryption failed";
+        }
+        nc_requested_ = false;
+        bond_check_context_ = "after failed pairing";
+        bond_check_pending_ = true;
         // Will be retried on reconnect
       }
       break;
@@ -1485,6 +1619,11 @@ void MadokaBLE::handle_gattc_event_(esp_gattc_cb_event_t event,
 
     case ESP_GATTC_DISCONNECT_EVT: {
       ESP_LOGW(TAG, "⚠️ Disconnected (reason=0x%x)", param->disconnect.reason);
+      if (nc_requested_) {
+        ESP_LOGW(TAG, "Disconnected while a new pairing was waiting for accept on the thermostat");
+        pairing_status_ = "New pairing not accepted";
+        nc_requested_ = false;
+      }
       state_ = STATE_DISCONNECTED;
       notify_handle_ = 0;
       write_handle_ = 0;

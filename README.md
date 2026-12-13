@@ -18,6 +18,10 @@ Built specifically for **ventilation / recuperation units** (Daikin Sky Air with
 | Eye Brightness | `number` | Controls the front LED brightness (0–19) |
 | Firmware Version | `text_sensor` | BRC1H firmware version (diagnostic) |
 | Restart | `button` | Restart the ESP32 bridge device |
+| Pairing Required | `binary_sensor` | On while the thermostat panel waits for you to accept a pairing (diagnostic) |
+| Thermostat Connected | `binary_sensor` | BLE link to the thermostat is up (diagnostic) |
+| Pairing Status | `text_sensor` | Last pairing event, e.g. `Connected with saved pairing` (diagnostic) |
+| Uptime / Reset Reason | `sensor` / `text_sensor` | ESPHome built-ins, to spot bridge restarts (diagnostic) |
 
 ## Hardware
 
@@ -124,6 +128,37 @@ action:
 ```
 
 For high mode, change `preset_mode` to `high`.
+
+## Pairing Diagnostics
+
+The first connection creates a pairing that you accept on the thermostat panel. The keys are saved in the ESP32's flash. Later connections, including after a reboot or OTA update, reuse them without asking. If the panel asks to accept pairing again, one side has lost or rejected the pairing. The entities above and the logs show which side:
+
+| Log line / `Pairing Status` | Meaning |
+|---|---|
+| `Bond check (at boot): saved pairing ... IS stored` | The bridge kept its keys across the restart |
+| `Bond check (at boot): NO saved pairing` | The bridge lost its keys (flash erased, or first install) |
+| `Connected with saved pairing` | Normal reconnect, nothing to accept |
+| `Thermostat rejected saved pairing` | The bridge still has keys, but the thermostat dropped the pairing |
+| `Waiting for accept on thermostat` | A new pairing is waiting on the panel |
+| `New pairing not accepted` | The prompt timed out; the bridge retries and the panel asks again |
+
+Compare `Pairing Required` with `Uptime` and `Reset Reason` in the Home Assistant history. That shows whether prompts follow bridge restarts. Note that ESPHome restarts the bridge if it cannot reach Home Assistant for 15 minutes (`api: reboot_timeout`).
+
+Get notified instead of checking the panel:
+
+```yaml
+automation:
+  - alias: "Madoka needs pairing"
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.madoka_ble_bridge_pairing_required  # use your entity id
+        to: "on"
+        for: "00:01:00"
+    actions:
+      - action: notify.notify
+        data:
+          message: "Accept the Bluetooth pairing request on the Daikin thermostat panel."
+```
 
 ## Protocol
 
