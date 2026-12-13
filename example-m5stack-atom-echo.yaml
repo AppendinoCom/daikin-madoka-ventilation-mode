@@ -16,7 +16,6 @@
 #   wifi_ssid: "YourWiFi"
 #   wifi_password: "YourPassword"
 #   api_encryption_key: "your-base64-key"   # generate with: esphome wizard
-#   ota_password: "your-ota-password"
 #   ap_password: "your-fallback-ap-password"
 #   madoka_mac: "AA:BB:CC:DD:EE:FF"         # your BRC1H MAC address
 # ────────────────────────────────────────────────────────────
@@ -59,7 +58,10 @@ api:
 
 ota:
   - platform: esphome
-    password: !secret ota_password
+    # Encrypted with the API key above (needs ESPHome 2026.9+).
+    # Board still running older firmware? Install once with
+    # `password: !secret ota_password` instead, then switch.
+    encryption:
 
 wifi:
   ssid: !secret wifi_ssid

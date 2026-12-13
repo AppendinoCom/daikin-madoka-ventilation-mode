@@ -73,7 +73,6 @@ Add these entries to your ESPHome `secrets.yaml`:
 wifi_ssid: "YourWiFi"
 wifi_password: "YourPassword"
 api_encryption_key: "your-base64-key"
-ota_password: "your-ota-password"
 ap_password: "your-fallback-ap-password"
 madoka_mac: "AA:BB:CC:DD:EE:FF"  # Your BRC1H MAC address
 ```
@@ -91,6 +90,8 @@ For subsequent updates, use OTA:
 ```bash
 esphome run madoka_bridge.yaml --device <ESP32_IP>
 ```
+
+OTA updates are encrypted with the API key (`ota: encryption:`), so there is no separate OTA password. This needs ESPHome 2026.9 or newer, both for building and on the board. If your board still runs firmware from an older config that used `password: !secret ota_password`, keep that `password:` line for one more install, then switch to `encryption:`. The old firmware only accepts the password.
 
 ### ESPHome Builder (Home Assistant Add-on)
 
