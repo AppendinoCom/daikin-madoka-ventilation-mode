@@ -1013,6 +1013,15 @@ void MadokaBLE::update_climate_state_() {
 
 // ─── Control Methods (from climate entity) ──────────────────
 
+void MadokaBLE::request_refresh() {
+  // The regular poll fires when (now - last_poll_ms_) >= poll_interval_ms_.
+  // Back-date last_poll_ms_ so the next poll runs ~3s from now, giving the
+  // thermostat time to apply the change before we read it back.
+  const uint32_t delay_ms = 3000;
+  if (poll_interval_ms_ > delay_ms)
+    last_poll_ms_ = millis() + delay_ms - poll_interval_ms_;
+}
+
 void MadokaBLE::request_set_power(bool on) {
   ESP_LOGI(TAG, "Set power: %s, state=%d", on ? "ON" : "OFF", (int) state_);
   if (state_ != STATE_READY && state_ != STATE_POLLING) {
@@ -1658,16 +1667,24 @@ void MadokaFan::control(const esphome::fan::FanCall &call) {
     if (new_state) {
       parent_->request_set_mode(OpMode::VENTILATION);
     }
+    this->state = new_state;
   }
 
   if (call.has_preset_mode()) {
     const char *mode = call.get_preset_mode();
     if (strcmp(mode, "low") == 0) {
       parent_->request_set_fan(FanSpeed::LOW, FanSpeed::LOW);
+      this->set_preset_mode_("low");
     } else if (strcmp(mode, "high") == 0) {
       parent_->request_set_fan(FanSpeed::HIGH, FanSpeed::HIGH);
+      this->set_preset_mode_("high");
     }
   }
+
+  // Show the new state in Home Assistant right away, then confirm it with a
+  // read-back from the thermostat a few seconds later.
+  this->publish_state();
+  parent_->request_refresh();
 }
 
 void MadokaFan::update_state(bool power, VentilationRate rate) {
@@ -1744,6 +1761,8 @@ void MadokaClimate::control(const esphome::climate::ClimateCall &call) {
     ESP_LOGI("madoka_climate", "Sending fan speed: %d", (int) speed);
     parent_->request_set_fan(speed, speed);
   }
+
+  parent_->request_refresh();
 }
 
 void MadokaClimate::update_state(bool power, OpMode mode, float indoor_temp,

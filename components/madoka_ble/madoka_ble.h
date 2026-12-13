@@ -174,6 +174,9 @@ class MadokaBLE : public esphome::Component {
   void request_set_ventilation_rate(VentilationRate rate);
   void request_reset_filter();
   void request_set_eye_brightness(uint8_t level);
+  // Re-read the thermostat state a few seconds after a change instead of
+  // waiting for the next regular poll (up to poll_interval later).
+  void request_refresh();
   bool ventilation_supported() const { return ventilation_supported_; }
   VentilationRate ventilation_rate() const { return ventilation_rate_; }
 
